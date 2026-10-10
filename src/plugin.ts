@@ -184,10 +184,8 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		let el: HTMLElement;
 		if (useHoverOpen) {
 			el = this.addRibbonIcon(iconId, name, () => {});
-			const leftOffset = getCssVarPx("--size-4-1");
 			el.addEventListener("mouseenter", (e: MouseEvent) => {
-				const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-				void this.showFolderMenu(folder, { clientX: rect.right - leftOffset, clientY: rect.top + rect.height / 2 } as MouseEvent, true);
+				void this.showFolderMenu(folder, e, true);
 			});
 		} else {
 			el = this.addRibbonIcon(iconId, name, (evt: MouseEvent) => void this.showFolderMenu(folder, evt));
@@ -423,11 +421,18 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		const mainDoc = this.getMainDoc();
 		const mainWin = this.getMainWin();
 		const leftOffset = getCssVarPx("--size-4-2");
-		const ribbonRect = mainDoc.querySelector(".workspace-ribbon.mod-left")?.getBoundingClientRect();
-		const x = ribbonRect ? ribbonRect.right - leftOffset : evt.clientX - leftOffset;
+		/** 不可见（未挂载 / display:none）的元素矩形全为 0，不能用于定位 */
+		const visibleRect = (el: Element | null | undefined): DOMRect | null => {
+			const r = el?.getBoundingClientRect();
+			return r && r.width > 0 && r.height > 0 ? r : null;
+		};
 		const folderRibbonEl = this.ribbonEls.get(folder.id);
-		const br = folderRibbonEl?.getBoundingClientRect();
-		// const y = br ? br.top + br.height / 2 : evt.clientY;
+		const br = visibleRect(folderRibbonEl);
+		// 从自身按钮反查 Ribbon 容器：1.14 起容器修饰类由 mod-left 改为 mod-primary，不能依赖修饰类
+		const ribbonRect = visibleRect(folderRibbonEl?.closest(".workspace-ribbon"));
+		// 锚点固定取 Ribbon（或按钮）右缘，不随鼠标落点变化；仅在按钮不可见时退回事件坐标
+		const anchorRight = ribbonRect?.right ?? br?.right;
+		const x = anchorRight !== undefined ? anchorRight - leftOffset : evt.clientX;
 		const y = br ? br.top : evt.clientY;
 		menu.showAtPosition({ x, y }, mainDoc);
 
