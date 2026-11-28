@@ -166,13 +166,14 @@ export function getDefaultFileIcon(path: string): string {
 	return FILE_EXT_DEFAULT_ICONS[ext] ?? DEFAULT_NOTE_MENU_ICON;
 }
 
-export function getEntryIconRaw(entry: RibbonActionEntry, app: App): string {
-	if (isRibbonNoteEntry(entry)) {
-		return entry.icon?.trim() || getDefaultFileIcon(entry.path);
-	}
-	if (isRibbonWebEntry(entry)) {
-		return entry.icon?.trim() || DEFAULT_WEB_MENU_ICON;
-	}
+/** 条目未自定义图标时的默认 Lucide 图标 */
+export function getEntryDefaultIcon(entry: RibbonActionEntry, app: App): string {
+	if (isRibbonNoteEntry(entry)) return getDefaultFileIcon(entry.path);
+	if (isRibbonWebEntry(entry)) return DEFAULT_WEB_MENU_ICON;
 	const cmd = getCommandById(app, entry.id);
-	return entry.icon?.trim() || cmd?.icon?.trim() || DEFAULT_COMMAND_MENU_ICON;
+	return cmd?.icon?.trim() || DEFAULT_COMMAND_MENU_ICON;
+}
+
+export function getEntryIconRaw(entry: RibbonActionEntry, app: App): string {
+	return entry.icon?.trim() || getEntryDefaultIcon(entry, app);
 }

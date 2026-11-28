@@ -27,7 +27,7 @@ import {
 	isRibbonWebEntry,
 } from "./types";
 import { isUrlSafeToOpen, normalizeExternalUrl } from "./utils/url";
-import { getEntryIconRaw, getEntryLabel, getPathExtension, type RibbonActionEntry } from "./utils/entry";
+import { getEntryDefaultIcon, getEntryIconRaw, getEntryLabel, getPathExtension, type RibbonActionEntry } from "./utils/entry";
 import { listCommandsWithIcons } from "./utils/commands";
 import { getCssVarPx } from "./utils";
 import { resolveIconId, applyWideIconSize } from "./utils/icon";
@@ -62,6 +62,9 @@ export type {
 const RIBBON_OR_LAYOUT_CLS = /horizontal-main-container|workspace-leaf|workspace-split|mod-root|side-dock-actions|workspace-ribbon|mod-left/;
 
 const HOVER_LINK_SOURCE_ID = "ribbon-folder";
+
+/** 分组 Ribbon 按钮：菜单打开期间据此保持悬停态（配合核心的 has-active-menu） */
+const GROUP_TRIGGER_CLASS = "ribbon-folder-group-trigger";
 
 type InternalPluginChange = {
 	instance?: { id?: string };
@@ -190,6 +193,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		} else {
 			el = this.addRibbonIcon(iconId, name, (evt: MouseEvent) => void this.showFolderMenu(folder, evt));
 		}
+		el.addClass(GROUP_TRIGGER_CLASS);
 		this.ribbonEls.set(folder.id, el);
 	}
 
@@ -213,7 +217,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		const base = iconFolder ?? this.settings.iconFolder ?? "";
 		const { title, onClick } = this.resolveEntryAction(pin.entry);
 		const rawIcon = getEntryIconRaw(pin.entry, this.app);
-		const iconId = await resolveIconId(this.app, base, rawIcon);
+		const iconId = await resolveIconId(this.app, base, rawIcon, getEntryDefaultIcon(pin.entry, this.app));
 		const el = this.addRibbonIcon(iconId, title, onClick);
 		if (isRibbonNoteEntry(pin.entry) && Platform.isDesktop && getPathExtension(pin.entry.path) === "md") {
 			const notePath = pin.entry.path;
@@ -367,9 +371,10 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		const { title, onClick } = this.resolveEntryAction(entry);
 		const rawIcon = getEntryIconRaw(entry, this.app);
 
+		const fallbackIcon = getEntryDefaultIcon(entry, this.app);
 		const iconId =
 			rawIcon && displayMode !== "label-only"
-				? await resolveIconId(this.app, iconFolder, rawIcon)
+				? await resolveIconId(this.app, iconFolder, rawIcon, fallbackIcon)
 				: null;
 		menu.addItem((item: MenuItem) => {
 			if (displayMode !== "label-only" && iconId) {
@@ -395,9 +400,16 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 			this.skipNextOpenFolderId = null;
 			return;
 		}
+		const folderRibbonEl = this.ribbonEls.get(folder.id);
 		const menu = new Menu();
 		// 桌面端须用 DOM 菜单，原生菜单无法触发 hover-link / 页面预览
 		menu.setUseNativeMenu(false);
+		// 由 Ribbon 按钮触发时交给核心标记 has-active-menu：菜单打开期间按钮保持高亮，
+		// 且按钮被移除（重建 / 卸载）时核心会自动关闭菜单。命令面板触发没有按钮，跳过。
+		const openedFromRibbon =
+			!!folderRibbonEl &&
+			(openByHover || (evt.target instanceof Node && folderRibbonEl.contains(evt.target)));
+		if (openedFromRibbon) menu.setParentElement(folderRibbonEl);
 
 		const iconFolder = this.settings.iconFolder ?? "";
 
@@ -426,7 +438,6 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 			const r = el?.getBoundingClientRect();
 			return r && r.width > 0 && r.height > 0 ? r : null;
 		};
-		const folderRibbonEl = this.ribbonEls.get(folder.id);
 		const br = visibleRect(folderRibbonEl);
 		// 从自身按钮反查 Ribbon 容器：1.14 起容器修饰类由 mod-left 改为 mod-primary，不能依赖修饰类
 		const ribbonRect = visibleRect(folderRibbonEl?.closest(".workspace-ribbon"));

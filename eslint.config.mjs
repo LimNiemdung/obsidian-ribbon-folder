@@ -8,6 +8,7 @@ export default [
 			"node_modules/",
 			"**/main.js",
 			".artifacts/",
+			".claude/",
 			"examples/",
 			"eslint.config.mjs",
 			"*.config.mjs",

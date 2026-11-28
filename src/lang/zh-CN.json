@@ -8,6 +8,10 @@
                 "description": "自定义图标根目录。图标可填 Lucide 名（如 dice）或相对此目录的 .svg（如 add.svg）或库内完整路径。",
                 "placeholder": ".obsidian/icons 或 scripts/icons"
             },
+            "fetchWebFavicons": {
+                "name": "自动抓取网页图标",
+                "description": "开启后，保存网页链接或离开网址输入框时自动抓取网站图标并缓存到本地；关闭后仍可用图标右侧的刷新按钮手动获取。"
+            },
             "addFolder": {
                 "name": "新建分组",
                 "description": "在 Ribbon 上添加一个新按钮组"
@@ -49,7 +53,7 @@
             "icon": "图标",
             "iconDescription": "Lucide 名（如 folder）或库内 .svg 路径",
             "iconPlaceholder": "folder 或 add.svg 或 scripts/icons/add.svg",
-            "selectSvg": "选择 SVG",
+            "selectSvg": "选择本地SVG",
             "menuDisplay": "菜单显示",
             "menuDisplayDescription": "菜单中每条命令的显示方式",
             "menuDisplayOptions": {
@@ -121,8 +125,19 @@
                 "displayDescription": "在菜单中显示的名称（留空则显示网址）",
                 "displayPlaceholder": "显示名称",
                 "icon": "图标",
-                "iconDescription": "Lucide 名（默认：globe）或库内 .svg 路径",
-                "iconPlaceholder": "globe 或 add.svg"
+                "siteIcon": "网站图标",
+                "customIcon": "自定义图标",
+                "customValue": "图标名称或路径",
+                "customDescription": "Lucide 名（如 globe）或库内 .svg 路径",
+                "customRequired": "输入 Lucide 名称或选择 SVG 文件。",
+                "siteAuto": "根据网址自动获取，可点击刷新。",
+                "siteManual": "自动获取已关闭，可点击刷新获取图标。",
+                "iconPlaceholder": "globe 或 add.svg",
+                "refresh": "刷新",
+                "fetchingIcon": "正在获取图标…",
+                "fetchIconFailed": "未能获取该网站的图标，请检查网址或手动填写。",
+                "invalidUrl": "网址无效，无法抓取图标。",
+                "savingWithIcon": "获取图标并保存…"
             }
         },
         "notes": {

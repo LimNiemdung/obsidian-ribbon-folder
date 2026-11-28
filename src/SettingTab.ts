@@ -28,7 +28,7 @@ import {
 	isRibbonSeparatorEntry,
 	isRibbonWebEntry,
 } from "./types";
-import { getEntryIconRaw, getEntryLabel, getPathExtension } from "./utils/entry";
+import { getEntryDefaultIcon, getEntryIconRaw, getEntryLabel, getPathExtension } from "./utils/entry";
 import { CommandPickerModal } from "./CommandPickerModal";
 import { openDeleteConfirm } from "./ConfirmModal";
 import { EditCommandModal } from "./EditCommandModal";
@@ -94,6 +94,15 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 					type: "text",
 					key: "iconFolder",
 					placeholder: t("settings.iconFolder.placeholder"),
+				},
+			},
+			{
+				name: t("settings.fetchWebFavicons.name"),
+				desc: t("settings.fetchWebFavicons.description"),
+				control: {
+					type: "toggle",
+					key: "fetchWebFavicons",
+					defaultValue: true,
 				},
 			},
 			{
@@ -221,7 +230,8 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 					entry.openLocation = result.openLocation;
 					onSaved();
 				},
-				forPin
+				forPin,
+				this.plugin.settings.fetchWebFavicons ?? true
 			).open();
 		} else {
 			new EditCommandModal(
@@ -383,7 +393,8 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 								await this.saveAndUpdate();
 							})();
 						},
-						true
+						true,
+						this.plugin.settings.fetchWebFavicons ?? true
 					).open();
 				})
 		);
@@ -630,7 +641,12 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		setting.nameEl.prepend(iconWrap);
 		const iconFolder = this.plugin.settings.iconFolder ?? "";
 		void (async () => {
-			const iconId = await resolveIconId(this.plugin.app, iconFolder, getEntryIconRaw(entry, this.plugin.app));
+			const iconId = await resolveIconId(
+				this.plugin.app,
+				iconFolder,
+				getEntryIconRaw(entry, this.plugin.app),
+				getEntryDefaultIcon(entry, this.plugin.app)
+			);
 			setIcon(iconWrap, iconId);
 			applyWideIconSize(iconWrap, iconId);
 		})();
@@ -688,7 +704,10 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 							openLocation: result.openLocation,
 						});
 						void this.saveAndUpdate();
-					}).open();
+					},
+					false,
+					this.plugin.settings.fetchWebFavicons ?? true
+				).open();
 				})
 		);
 		menu.addItem((item) =>

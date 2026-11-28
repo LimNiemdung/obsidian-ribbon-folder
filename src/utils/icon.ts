@@ -1,7 +1,22 @@
-import { App, addIcon } from "obsidian";
+import { App, addIcon, arrayBufferToBase64 } from "obsidian";
 
 const CUSTOM_ICON_PREFIX = "ribbon-folder-icon-";
 const ICON_ASPECT_RATIOS = new Map<string, number>();
+
+/** Obsidian 的 addIcon 只接受 SVG 字符串；位图用内嵌 <image> 承载 */
+const RASTER_MIME_BY_EXT: Record<string, string> = {
+	png: "image/png",
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	gif: "image/gif",
+	webp: "image/webp",
+	ico: "image/x-icon",
+	avif: "image/avif",
+	bmp: "image/bmp",
+};
+
+const MAX_RASTER_ICON_BYTES = 512 * 1024;
+const MAX_ICON_DATA_URL_CHARS = 512 * 1024;
 
 /** 宽高比达到此阈值时按长条形显示（菜单与设置列表共用） */
 export const WIDE_ICON_MIN_RATIO = 1.25;
@@ -56,6 +71,62 @@ export function computeHash(s: string): string {
 	return (h >>> 0).toString(16);
 }
 
+function getRasterMime(path: string): string | null {
+	const ext = path.split("?")[0].split(".").pop()?.toLowerCase() ?? "";
+	return RASTER_MIME_BY_EXT[ext] ?? null;
+}
+
+function escapeSvgAttribute(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/** 以 100x100 视窗居中承载位图，保持原比例 */
+function rasterSvgContent(dataUrl: string): string {
+	return `<image x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet" href="${escapeSvgAttribute(
+		dataUrl
+	)}"/>`;
+}
+
+function registerRasterSvg(iconKey: string, dataUrl: string): string | null {
+	const iconId = CUSTOM_ICON_PREFIX + computeHash(iconKey);
+	try {
+		addIcon(iconId, rasterSvgContent(dataUrl));
+		ICON_ASPECT_RATIOS.set(iconId, 1);
+		return iconId;
+	} catch {
+		return null;
+	}
+}
+
+async function registerRasterFile(
+	app: App,
+	path: string,
+	mime: string,
+	fallback: string
+): Promise<string> {
+	try {
+		const buffer = await app.vault.adapter.readBinary(path);
+		if (!buffer || buffer.byteLength === 0 || buffer.byteLength > MAX_RASTER_ICON_BYTES) {
+			return fallback;
+		}
+		const dataUrl = `data:${mime};base64,${arrayBufferToBase64(buffer)}`;
+		return registerRasterSvg(path, dataUrl) ?? fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+/** 图标字段 → 库内路径：相对路径按图标文件夹解析 */
+export function resolveIconFilePath(trimmed: string, iconFolder: string): string {
+	const base = (iconFolder ?? "").trim();
+	let path =
+		base && !trimmed.includes("/") ? normalizePath(base + "/" + trimmed) : normalizePath(trimmed);
+	if (base && path.includes(base + "/" + base)) {
+		path = path.split(base + "/" + base).join(base);
+	}
+	return path;
+}
+
 /**
  * 列出文件夹下所有 .svg 路径（使用 adapter.list 以包含隐藏目录如 .obsidian/icons）
  */
@@ -92,6 +163,12 @@ export function normalizeSvgForObsidian(svgFileContent: string): string {
 	const svgTagMatch = svgFileContent.match(/<svg([^>]*)>([\s\S]*?)<\/svg>/i);
 	const inner = svgTagMatch ? svgTagMatch[2].trim() : svgFileContent.trim();
 	const attrs = svgTagMatch ? svgTagMatch[1] : "";
+	const root = new DOMParser().parseFromString(svgFileContent, "image/svg+xml").documentElement;
+	const paint = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule"]
+		.map((name) => {
+			const value = root.getAttribute(name) ?? (name === "fill" ? "currentColor" : null);
+			return value === null ? "" : ` ${name}="${escapeSvgAttribute(value)}"`;
+		}).join("");
 	const viewBoxMatch = attrs.match(/viewBox\s*=\s*["']?\s*([\d.\s-]+)["']?/i);
 	let viewBox: number[];
 	if (viewBoxMatch) {
@@ -116,8 +193,8 @@ export function normalizeSvgForObsidian(svgFileContent: string): string {
 	const needsTransform =
 		Math.abs(scale - 1) > 0.001 || Math.abs(offsetX) > 0.001 || Math.abs(offsetY) > 0.001 || minX !== 0 || minY !== 0;
 	return needsTransform
-		? `<g fill="currentColor"><g transform="translate(${offsetX}, ${offsetY}) scale(${scale}) translate(${-minX}, ${-minY})">${inner}</g></g>`
-		: `<g fill="currentColor">${inner}</g>`;
+		? `<g${paint} transform="translate(${offsetX}, ${offsetY}) scale(${scale}) translate(${-minX}, ${-minY})">${inner}</g>`
+		: `<g${paint}>${inner}</g>`;
 }
 
 function computeSvgAspect(svgFileContent: string): number {
@@ -141,47 +218,57 @@ function computeSvgAspect(svgFileContent: string): number {
 }
 
 /**
- * 解析图标：Lucide 名直接返回；.svg 路径则读取库内文件、注册 addIcon 后返回注册 id
+ * 解析图标：Lucide 名直接返回；.svg 读取文件后注册；位图（含抓取的 favicon）用
+ * <image> 包装成 SVG 注册；也支持直接填写 data:image/*。
+ *
+ * @param fallback 图标无法解析时使用的 Lucide 名（网页条目应传 globe）
  */
 export async function resolveIconId(
 	app: App,
 	iconFolder: string,
-	raw: string
+	raw: string,
+	fallback = "folder"
 ): Promise<string> {
 	const trimmed = (raw ?? "").trim();
-	if (!trimmed || !trimmed.toLowerCase().endsWith(".svg")) {
-		// 对于内置/Lucide 图标，默认视为 1:1
-		const id = trimmed || "folder";
-		ICON_ASPECT_RATIOS.set(id, 1);
-		return id;
+	if (!trimmed) {
+		ICON_ASPECT_RATIOS.set(fallback, 1);
+		return fallback;
 	}
-	const base = (iconFolder ?? "").trim();
-	let path =
-		base && !trimmed.includes("/") ? normalizePath(base + "/" + trimmed) : normalizePath(trimmed);
-	if (base && path.includes(base + "/" + base)) {
-		path = path.split(base + "/" + base).join(base);
+	if (trimmed.startsWith("data:image/")) {
+		if (trimmed.length > MAX_ICON_DATA_URL_CHARS) return fallback;
+		return registerRasterSvg(trimmed, trimmed) ?? fallback;
+	}
+
+	const path = resolveIconFilePath(trimmed, iconFolder);
+
+	if (!trimmed.toLowerCase().endsWith(".svg")) {
+		const mime = getRasterMime(path);
+		if (mime) return registerRasterFile(app, path, mime, fallback);
+		ICON_ASPECT_RATIOS.set(trimmed, 1);
+		return trimmed;
 	}
 
 	let content: string;
+	let resolvedPath = path;
 	try {
-		content = await app.vault.adapter.read(path);
+		content = await app.vault.adapter.read(resolvedPath);
 	} catch {
-		const altPath = path.startsWith(".") ? path.slice(1) : path;
+		const altPath = resolvedPath.startsWith(".") ? resolvedPath.slice(1) : resolvedPath;
 		try {
 			content = await app.vault.adapter.read(altPath);
-			path = altPath;
+			resolvedPath = altPath;
 		} catch {
-			return "folder";
+			return fallback;
 		}
 	}
 
 	const inner = normalizeSvgForObsidian(content);
-	const iconId = CUSTOM_ICON_PREFIX + computeHash(path);
+	const iconId = CUSTOM_ICON_PREFIX + computeHash(resolvedPath);
 	try {
 		addIcon(iconId, inner);
 		ICON_ASPECT_RATIOS.set(iconId, computeSvgAspect(content));
 		return iconId;
 	} catch {
-		return "folder";
+		return fallback;
 	}
 }

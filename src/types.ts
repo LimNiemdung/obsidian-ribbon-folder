@@ -146,6 +146,8 @@ export interface RibbonFolderSettings {
 	pins?: RibbonPin[];
 	/** 自定义图标根目录，图标字段可填相对此目录的 .svg（如 add.svg）或库内完整路径 */
 	iconFolder?: string;
+	/** 保存网页条目时自动抓取站点 favicon（仅用户保存/点击时联网） */
+	fetchWebFavicons?: boolean;
 	/** 文件菜单项的默认打开位置 */
 	defaultFileOpenLocation?: FileOpenLocation;
 	/** 网页菜单项的默认打开位置 */
@@ -175,6 +177,7 @@ export interface IRibbonFolderPlugin {
 export const DEFAULT_SETTINGS: RibbonFolderSettings = {
 	folders: [],
 	pins: [],
+	fetchWebFavicons: true,
 	defaultFileOpenLocation: "tab",
 	defaultWebOpenLocation: "tab",
 };

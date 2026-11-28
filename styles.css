@@ -48,6 +48,25 @@
 	color: var(--text-muted);
 }
 
+/* 网页编辑弹窗：图标预览 */
+.ribbon-folder-web-icon-preview {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	min-width: 1.25rem;
+	width: auto;
+	height: 1.25rem;
+	margin-right: 0.4em;
+	color: var(--text-muted);
+}
+
+.ribbon-folder-web-icon-preview svg.svg-icon {
+	width: 1rem;
+	height: 1rem;
+	flex-shrink: 0;
+}
+
 /* 命令选择 Modal */
 .ribbon-folder-modal .ribbon-folder-command-list {
 	max-height: 60vh;
@@ -92,4 +111,20 @@
 }
 [data-ribbon-folder-display="label-only"] .menu-item .menu-item-icon {
 	display: none;
+}
+
+/*
+ * 分组菜单打开期间，分组按钮保持悬停态。
+ * 核心会给 Menu.setParentElement 设置的元素加上 has-active-menu；
+ * 这里把该状态的颜色对齐为 :hover（部分版本 / 主题会使用更亮的聚焦色）。
+ */
+@media (hover: hover) {
+	.clickable-icon.ribbon-folder-group-trigger.has-active-menu {
+		color: var(--icon-color-hover);
+		background-color: var(--background-modifier-hover);
+	}
+
+	.clickable-icon.ribbon-folder-group-trigger.has-active-menu svg {
+		opacity: var(--icon-opacity-hover);
+	}
 }

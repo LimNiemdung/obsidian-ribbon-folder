@@ -22,9 +22,11 @@ Organize Obsidian’s left Ribbon: pin commands, files, and web links as one-cli
 ### Icons
 - Lucide icon names (e.g. `folder`, `globe`)
 - Custom `.svg` files via an icon folder, relative path, or full vault path
+- For web links, choose **Site icon** to use the website’s favicon, or **Custom icon** to enter a Lucide name or select a vault SVG. In Site icon mode, use the refresh button to fetch the icon on demand.
 
 ### Other
 - Global setting for where files open: new tab / current tab / split
+- Toggle automatic favicon fetching; manual fetching still works when disabled
 
 ## Installation
 
@@ -62,6 +64,10 @@ Requires Obsidian **1.13.0** or newer.
 
 1. Set **Icon folder** (e.g. `.obsidian/icons` or `scripts/icons`)
 2. In any icon field, use a Lucide name, a file under that folder (e.g. `add.svg`), or a full vault path
+
+## Privacy
+
+In Site icon mode, Ribbon Folder can fetch a missing favicon when you leave the URL field, switch to Site icon, or save the link. You can disable automatic fetching in settings and still fetch an icon with the refresh button. Ribbon Folder requests the page and its icon and caches the image under `plugins/ribbon-folder/favicons/` in your vault’s configuration folder.
 
 ## Feedback
 

@@ -8,6 +8,10 @@
                 "description": "Custom icon root directory. Icons can be Lucide names (e.g. dice), .svg files relative to this directory (e.g. add.svg), or full vault paths.",
                 "placeholder": ".obsidian/icons or scripts/icons"
             },
+            "fetchWebFavicons": {
+                "name": "Fetch web icons automatically",
+                "description": "When enabled, saving a web link or leaving the URL field fetches and caches the site's favicon. When disabled, use the refresh button next to the icon to fetch it manually."
+            },
             "addFolder": {
                 "name": "New group",
                 "description": "Add a new button group to the Ribbon"
@@ -49,7 +53,7 @@
             "icon": "Icon",
             "iconDescription": "Lucide name (e.g. folder) or .svg path",
             "iconPlaceholder": "folder or add.svg or scripts/icons/add.svg",
-            "selectSvg": "Select SVG",
+            "selectSvg": "Choose local SVG",
             "menuDisplay": "Menu display",
             "menuDisplayDescription": "How each command appears in the menu",
             "menuDisplayOptions": {
@@ -121,8 +125,19 @@
                 "displayDescription": "Label in the menu (leave blank to use the URL)",
                 "displayPlaceholder": "Display name",
                 "icon": "Icon",
-                "iconDescription": "Lucide name (default: globe) or .svg path",
-                "iconPlaceholder": "globe or add.svg"
+                "siteIcon": "Site icon",
+                "customIcon": "Custom icon",
+                "customValue": "Icon name or path",
+                "customDescription": "Lucide name (e.g. globe) or .svg path in the vault",
+                "customRequired": "Enter a Lucide name or choose an SVG file.",
+                "siteAuto": "Fetches the icon from the URL. Use refresh to fetch it again.",
+                "siteManual": "Automatic fetching is off. Use refresh to fetch the icon.",
+                "iconPlaceholder": "globe or add.svg",
+                "refresh": "Refresh",
+                "fetchingIcon": "Fetching icon...",
+                "fetchIconFailed": "Could not fetch an icon for this site. Check the URL or enter one manually.",
+                "invalidUrl": "Enter a valid URL to fetch an icon.",
+                "savingWithIcon": "Fetching icon and saving..."
             }
         },
         "notes": {
