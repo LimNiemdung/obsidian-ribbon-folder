@@ -86,9 +86,9 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 				window.clearTimeout(timer);
 				resolve(value);
 			},
-			(error) => {
+			(error: unknown) => {
 				window.clearTimeout(timer);
-				reject(error);
+				reject(error instanceof Error ? error : new Error(typeof error === "string" ? error : "Request failed"));
 			}
 		);
 	});
@@ -342,7 +342,7 @@ async function rasterizeToPng(buffer: ArrayBuffer, mime: string): Promise<ArrayB
 		const side = maxNatural
 			? Math.min(MAX_RASTER_DIMENSION, Math.max(MIN_RASTER_DIMENSION, maxNatural))
 			: 64;
-		const canvas = document.createElement("canvas");
+		const canvas = createEl("canvas");
 		canvas.width = side;
 		canvas.height = side;
 		const ctx = canvas.getContext("2d");
