@@ -59,7 +59,7 @@ Requires Obsidian **1.13.0** or newer.
 2. Create a group; set name, icon, menu display, and trigger
 3. Use **Add menu item → Add submenu** to create a level. Open its settings row to name it, choose an icon, and add items or another submenu.
 4. To organize existing items, use **Move to…** to move an item into a submenu or up one level. Drag within the current list to reorder.
-5. Open the group from the Ribbon. Select a submenu marked **›** to enter it, and use **Back** to return one level. Each level follows the group's menu display setting.
+5. Open the group from the Ribbon. On desktop, hover over a submenu to expand it beside its parent, or use the right and left arrow keys to enter and leave it. On mobile, tap a submenu and use the back arrow in Obsidian’s menu sheet to return. Each level follows the group's menu display setting.
 
 ### Custom icons
 

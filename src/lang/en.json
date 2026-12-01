@@ -77,7 +77,6 @@
             "addSeparator": "Add separator",
             "addSubmenu": "Add submenu",
             "submenu": "Submenu",
-            "backTo": "Back to {{name}}",
             "showSubmenu": "Show in parent menu",
             "submenuHidden": "Hidden",
             "moveEntry": "Move to…",

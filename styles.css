@@ -101,12 +101,6 @@
 	padding: 0.4em 0.6em;
 }
 
-/* 子菜单：仅图标 / 仅标签 时去掉菜单项内 icon 与文字之间的 gap */
-.ribbon-folder-submenu-arrow {
-	margin-inline-start: 0.5em;
-	color: var(--text-muted);
-}
-
 .ribbon-folder-visually-hidden {
 	position: absolute;
 	width: 1px;
@@ -123,7 +117,7 @@
 [data-ribbon-folder-display="icon-only"] .menu-item .menu-item-icon {
 	margin-right: 0;
 }
-[data-ribbon-folder-display="label-only"] .menu-item .menu-item-icon {
+[data-ribbon-folder-display="label-only"] .menu-item:not(.is-label) .menu-item-icon:not(.mod-submenu) {
 	display: none;
 }
 

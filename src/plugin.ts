@@ -14,7 +14,7 @@ import type {
 	AppCommands,
 	CommandListItem,
 	RibbonFolder,
-	RibbonFolderSubmenuEntry,
+	RibbonFolderEntry,
 	RibbonFolderSettings,
 	RibbonPin,
 	MenuDisplayMode,
@@ -61,7 +61,14 @@ export type {
 	NoteOpenLocation,
 } from "./types";
 
-const RIBBON_OR_LAYOUT_CLS = /horizontal-main-container|workspace-leaf|workspace-split|mod-root|side-dock-actions|workspace-ribbon|mod-left/;
+// Obsidian exposes its submenu builder and menu elements at runtime.
+type SubmenuItem = MenuItem & { setSubmenu(): Menu };
+type MenuWithDom = Menu & { dom: HTMLElement };
+type MenuTreeContext = {
+	displayMode: MenuDisplayMode;
+	iconFolder: string;
+	elements: Set<HTMLElement>;
+};
 
 const HOVER_LINK_SOURCE_ID = "ribbon-folder";
 
@@ -263,7 +270,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		for (const f of folders) {
 			menu.addItem((item: MenuItem) => {
 				item.setTitle(f.name?.trim() || t("folder.unnamed"));
-				item.onClick(() => void this.showFolderMenu(f, this.syntheticMenuAnchorEvent()));
+				item.onClick(() => queueMicrotask(() => this.showFolderMenu(f, this.syntheticMenuAnchorEvent())));
 			});
 		}
 		const win = this.getMainWin();
@@ -361,70 +368,66 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		return { title, onClick };
 	}
 
-	private async addMenuItemForEntry(
-		menu: Menu,
-		entry: RibbonActionEntry,
-		ctx: {
-			displayMode: MenuDisplayMode;
-			iconFolder: string;
-		}
-	): Promise<void> {
-		const { displayMode, iconFolder } = ctx;
-		const { title, onClick } = this.resolveEntryAction(entry);
-		const rawIcon = getEntryIconRaw(entry, this.app);
+	private populateMenu(menu: Menu, entries: RibbonFolderEntry[], ctx: MenuTreeContext): void {
+		const el = (menu as MenuWithDom).dom;
+		el.dataset.ribbonFolderDisplay = ctx.displayMode;
+		ctx.elements.add(el);
+		menu.setUseNativeMenu(false);
 
-		const fallbackIcon = getEntryDefaultIcon(entry, this.app);
-		const iconId =
-			rawIcon && displayMode !== "label-only"
-				? await resolveIconId(this.app, iconFolder, rawIcon, fallbackIcon)
-				: null;
-		menu.addItem((item: MenuItem) => {
-			if (displayMode !== "label-only" && iconId) {
-				item.setIcon(iconId);
-				window.setTimeout(() => {
-					const anyItem = item as unknown as { iconEl?: HTMLElement };
-					if (anyItem?.iconEl) applyWideIconSize(anyItem.iconEl, iconId, "var(--icon-size)");
-				}, 0);
-			} else if (displayMode === "label-only") item.setIcon(null);
-			this.setMenuItemTitle(item, title, displayMode === "icon-only" && !!iconId);
-			item.onClick(onClick);
-			// 页面预览仅对 Markdown 有意义；触摸设备无 hover-link 体验，跳过绑定
-			if (isRibbonNoteEntry(entry) && Platform.isDesktop && getPathExtension(entry.path) === "md") {
-				queueMicrotask(() => this.bindNoteItemHover(item, entry.path));
+		const visible = entries.filter((entry) => !isEntryHidden(entry));
+		if (!visible.length) {
+			menu.addItem((item) => item.setTitle(t("folder.noItems")).setDisabled(true));
+		}
+		for (const entry of visible) {
+			if (isRibbonSeparatorEntry(entry)) {
+				menu.addSeparator();
+				continue;
 			}
-		});
+			menu.addItem((item) => {
+				if (entry.kind === "submenu") {
+					this.styleMenuItem(item, entry.name || t("folder.unnamed"), entry.icon, "folder", ctx);
+					this.populateMenu((item as SubmenuItem).setSubmenu(), entry.commands, ctx);
+					return;
+				}
+				const { title, onClick } = this.resolveEntryAction(entry);
+				const fallback = getEntryDefaultIcon(entry, this.app);
+				this.styleMenuItem(item, title, entry.icon, fallback, ctx);
+				item.onClick(onClick);
+				if (isRibbonNoteEntry(entry) && Platform.isDesktop && getPathExtension(entry.path) === "md") {
+					this.bindNoteItemHover(item, entry.path);
+				}
+			});
+		}
 	}
 
-	private setMenuItemTitle(item: MenuItem, title: string, iconOnly: boolean, submenu = false): void {
-		if (iconOnly || submenu) {
+	private styleMenuItem(
+		item: MenuItem, title: string, icon: string | undefined, fallback: string, ctx: MenuTreeContext
+	): void {
+		if (ctx.displayMode === "icon-only") {
 			const fragment = this.getMainDoc().createDocumentFragment();
-			const label = fragment.createSpan({ text: title });
-			if (iconOnly) label.addClass("ribbon-folder-visually-hidden");
-			if (submenu) fragment.createSpan({ cls: "ribbon-folder-submenu-arrow", text: "›", attr: { "aria-hidden": "true" } });
+			fragment.createSpan({ cls: "ribbon-folder-visually-hidden", text: title });
 			item.setTitle(fragment);
 		} else {
 			item.setTitle(title);
 		}
+		if (ctx.displayMode === "label-only") return;
+		item.setIcon(fallback);
+		if (icon?.trim() && icon.trim() !== fallback) {
+			void resolveIconId(this.app, ctx.iconFolder, icon, fallback).then((id) => {
+				item.setIcon(id);
+				const { iconEl } = item as MenuItem & { iconEl?: HTMLElement };
+				if (iconEl) applyWideIconSize(iconEl, id, "var(--icon-size)");
+			});
+		}
 	}
 
-	private showFolderMenu(folder: RibbonFolder, evt: MouseEvent, openByHover = false): Promise<void> | void {
+	private showFolderMenu(folder: RibbonFolder, evt: MouseEvent, openByHover = false): void {
 		if (!openByHover && this.skipNextOpenFolderId === folder.id) {
 			this.skipNextOpenFolderId = null;
 			return;
 		}
-		return this.showMenuLevel(folder, evt, openByHover, []);
-	}
-
-	private async showMenuLevel(
-		folder: RibbonFolder,
-		evt: MouseEvent,
-		openByHover: boolean,
-		path: RibbonFolderSubmenuEntry[]
-	): Promise<void> {
 		const folderRibbonEl = this.ribbonEls.get(folder.id);
 		const menu = new Menu();
-		// 桌面端须用 DOM 菜单，原生菜单无法触发 hover-link / 页面预览
-		menu.setUseNativeMenu(false);
 		// 由 Ribbon 按钮触发时交给核心标记 has-active-menu：菜单打开期间按钮保持高亮，
 		// 且按钮被移除（重建 / 卸载）时核心会自动关闭菜单。命令面板触发没有按钮，跳过。
 		const openedFromRibbon =
@@ -432,50 +435,12 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 			(openByHover || (evt.target instanceof Node && folderRibbonEl.contains(evt.target)));
 		if (openedFromRibbon) menu.setParentElement(folderRibbonEl);
 
-		const iconFolder = this.settings.iconFolder ?? "";
-
-		const displayMode = folder.menuDisplay ?? "both";
-		const ctx = { displayMode, iconFolder };
-		const current = path[path.length - 1] ?? folder;
-		const navigate = (next: RibbonFolderSubmenuEntry[]) => {
-			menu.close();
-			queueMicrotask(() => void this.showMenuLevel(folder, evt, openByHover, next));
-		};
-		if (path.length) {
-			const parent = path[path.length - 2] ?? folder;
-			menu.addItem((item) => {
-				const title = t("folder.backTo", { name: parent.name || t("folder.unnamed") });
-				this.setMenuItemTitle(item, title, displayMode === "icon-only");
-				if (displayMode !== "label-only") item.setIcon("arrow-left");
-				item.onClick(() => navigate(path.slice(0, -1)));
-			});
-			menu.addSeparator();
-		}
-		const visibleEntries = current.commands.filter((entry) => !isEntryHidden(entry));
-		for (const entry of visibleEntries) {
-			if (isRibbonSeparatorEntry(entry)) {
-				menu.addSeparator();
-				continue;
-			}
-			if (entry.kind === "submenu") {
-				const icon = displayMode === "label-only" ? null : await resolveIconId(this.app, iconFolder, entry.icon, "folder");
-				menu.addItem((item) => {
-					const title = entry.name || t("folder.unnamed");
-					this.setMenuItemTitle(item, title, displayMode === "icon-only", true);
-					item.setIcon(icon);
-					item.onClick(() => navigate([...path, entry]));
-				});
-				continue;
-			}
-			await this.addMenuItemForEntry(menu, entry, ctx);
-		}
-
-		if (visibleEntries.length === 0) {
-			menu.addItem((item: MenuItem) => {
-				item.setTitle(t("folder.noItems")).setDisabled(true);
-			});
-		}
-
+		const elements = new Set<HTMLElement>();
+		this.populateMenu(menu, folder.commands, {
+			displayMode: folder.menuDisplay ?? "both",
+			iconFolder: this.settings.iconFolder ?? "",
+			elements,
+		});
 		const mainDoc = this.getMainDoc();
 		const mainWin = this.getMainWin();
 		const leftOffset = getCssVarPx("--size-4-2");
@@ -493,120 +458,30 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		const y = br ? br.top : evt.clientY;
 		menu.showAtPosition({ x, y }, mainDoc);
 
-		const setDisplayAttr = (el: HTMLElement) => el.setAttribute("data-ribbon-folder-display", displayMode);
-		const menuContainerEl =
-			(menu as unknown as { containerEl?: HTMLElement; dom?: HTMLElement }).containerEl ??
-			(menu as unknown as { dom?: HTMLElement }).dom;
-		if (menuContainerEl) setDisplayAttr(menuContainerEl);
-		const inRect = (cx: number, cy: number, r: DOMRect) =>
-			cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
-		const closeIfOutside = (e: PointerEvent) => {
-			const target = e.target as Node;
-			const hitOutside = menuContainerEl && !menuContainerEl.contains(target);
-			const r = folderRibbonEl?.getBoundingClientRect();
-			const hitRibbon = r && inRect(e.clientX, e.clientY, r);
-			if (hitOutside || hitRibbon) {
-				if (folderRibbonEl?.contains(target)) this.skipNextOpenFolderId = folder.id;
-				menu.close();
-				mainDoc.removeEventListener("pointerdown", closeIfOutside, true);
+		if (!folderRibbonEl) return;
+		const onRibbonPress = (event: PointerEvent) => {
+			if (!folderRibbonEl.contains(event.targetNode)) return;
+			if (!openByHover) this.skipNextOpenFolderId = folder.id;
+			menu.close();
+		};
+		let closeTimer: number | undefined;
+		const onMouseMove = (event: MouseEvent) => {
+			const target = event.targetNode;
+			const panel = target?.instanceOf(Element) ? target.closest<HTMLElement>(".menu") : null;
+			if (folderRibbonEl.contains(target) || (panel && elements.has(panel))) {
+				mainWin.clearTimeout(closeTimer);
+				closeTimer = undefined;
+			} else if (closeTimer === undefined) {
+				closeTimer = mainWin.setTimeout(() => menu.close(), 120);
 			}
 		};
-		let closed = false;
-		let removeHoverListener: (() => void) | undefined;
+		mainDoc.addEventListener("pointerdown", onRibbonPress, true);
+		if (openByHover) mainDoc.addEventListener("mousemove", onMouseMove);
 		menu.onHide(() => {
-			closed = true;
-			mainDoc.removeEventListener("pointerdown", closeIfOutside, true);
-			removeHoverListener?.();
+			mainDoc.removeEventListener("pointerdown", onRibbonPress, true);
+			mainDoc.removeEventListener("mousemove", onMouseMove);
+			mainWin.clearTimeout(closeTimer);
 		});
-		mainWin.setTimeout(() => {
-			if (!closed) mainDoc.addEventListener("pointerdown", closeIfOutside, true);
-		}, 0);
-
-		const findMenuDomEl = (atX: number, atY: number): HTMLElement | null => {
-			const fromApi = (menu as unknown as { containerEl?: HTMLElement }).containerEl;
-			if (fromApi) return fromApi;
-			const isRibbonOrLayout = (el: HTMLElement) => {
-				const r = el.getBoundingClientRect();
-				if (r.width > 450 || r.height > 600) return true;
-				if (RIBBON_OR_LAYOUT_CLS.test(el.className?.toString() ?? "")) return true;
-				return !!(el.closest(".workspace-ribbon") || el.closest(".side-dock-actions") || el.closest(".workspace-leaf"));
-			};
-			const points = [
-				[atX, atY],
-				[atX + 40, atY + 20],
-				[atX + 80, atY + 40],
-			];
-			for (const [px, py] of points) {
-				const at = mainDoc.elementsFromPoint(px, py);
-				for (const node of at) {
-					const el = node.instanceOf(HTMLElement) ? node : null;
-					if (!el || el === mainDoc.body) continue;
-					if (isRibbonOrLayout(el)) continue;
-					const root = el.closest(".menu") ?? el.closest("[class*='menu']") ?? (el.classList?.contains("menu") ? el : null);
-					if (root && root.instanceOf(HTMLElement) && !isRibbonOrLayout(root)) return root;
-					const r = el.getBoundingClientRect();
-					if (r.width > 30 && r.height > 20 && r.width < 450 && r.height < 600) return el;
-				}
-			}
-			return null;
-		};
-
-		const setupHoverClose = (attempt = 0) => {
-			if (closed || !openByHover || !Platform.isDesktop) return;
-			const el = findMenuDomEl(x, y);
-			const ribbonEl = this.ribbonEls.get(folder.id);
-			if (!ribbonEl) return;
-			if (!el) {
-				if (attempt < 20) mainWin.setTimeout(() => setupHoverClose(attempt + 1), 25);
-				return;
-			}
-			const hoverMenuEl = el;
-			let closeTimer: number | null = null;
-			const HOVER_CLOSE_DELAY_MS = 120;
-			const isOverMenu = (cx: number, cy: number): boolean => {
-				const under = mainDoc.elementFromPoint(cx, cy);
-				if (under != null && hoverMenuEl.contains(under)) return true;
-				const r = hoverMenuEl.getBoundingClientRect();
-				const pad = 2;
-				return cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad;
-			};
-			const onMouseMove = (e: MouseEvent) => {
-				const overRibbon = inRect(e.clientX, e.clientY, ribbonEl.getBoundingClientRect());
-				const overMenu = isOverMenu(e.clientX, e.clientY);
-				if (overRibbon || overMenu) {
-					if (closeTimer) mainWin.clearTimeout(closeTimer);
-					closeTimer = null;
-				} else if (!closeTimer) {
-					closeTimer = mainWin.setTimeout(() => {
-						menu.close();
-						closeTimer = null;
-					}, HOVER_CLOSE_DELAY_MS);
-				}
-			};
-			mainDoc.addEventListener("mousemove", onMouseMove);
-			removeHoverListener = () => {
-				mainDoc.removeEventListener("mousemove", onMouseMove);
-				if (closeTimer) mainWin.clearTimeout(closeTimer);
-			};
-		};
-		const trySetDisplayAttr = (): boolean => {
-			if (closed) return true;
-			const el = findMenuDomEl(x, y);
-			if (el) setDisplayAttr(el);
-			return !!el;
-		};
-		const applySubmenuDisplayAttr = (attempt = 0) => {
-			if (trySetDisplayAttr()) return;
-			if (attempt < 12) mainWin.setTimeout(() => applySubmenuDisplayAttr(attempt + 1), 16);
-		};
-		if (!menuContainerEl) {
-			queueMicrotask(() => {
-				if (!trySetDisplayAttr()) mainWin.requestAnimationFrame(() => {
-					if (!trySetDisplayAttr()) applySubmenuDisplayAttr(0);
-				});
-			});
-		}
-		mainWin.setTimeout(() => setupHoverClose(0), 0);
 	}
 
 	getAllCommands(): CommandListItem[] {
