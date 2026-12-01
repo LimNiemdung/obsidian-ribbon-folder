@@ -71,7 +71,7 @@ const FILE_OPEN_LOCATION_OPTIONS: Record<FileOpenLocation, string> = Object.from
 
 function showMenuAtEl(menu: Menu, el: HTMLElement): void {
 	const rect = el.getBoundingClientRect();
-	menu.showAtPosition({ x: rect.left, y: rect.bottom });
+	menu.showAtPosition({ x: rect.left, y: rect.bottom }, el.ownerDocument);
 }
 
 export class RibbonFolderSettingTab extends PluginSettingTab {
@@ -443,7 +443,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		return `${base} (${index + 1})`;
 	}
 
-	private confirmDeleteFolder(folder: RibbonFolder): void {
+	private confirmDeleteFolder(folder: RibbonFolder, origin: HTMLElement): void {
 		openDeleteConfirm(this.app, {
 			title: t("folder.deleteConfirmTitle"),
 			message: t("folder.deleteConfirm", { name: folder.name || t("folder.unnamed") }),
@@ -452,7 +452,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 				this.plugin.removeRibbonForFolder(folder.id);
 				void (async () => {
 					await this.plugin.saveSettings();
-					this.clickSettingsBack();
+					this.clickSettingsBack(origin);
 					this.update();
 				})();
 			},
@@ -460,17 +460,8 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 	}
 
 	/** 点击设置子页标题栏返回，避免删除后停在空页面 */
-	private clickSettingsBack(): void {
-		const scope =
-			this.containerEl.closest(".vertical-tab-content") ??
-			this.containerEl.closest(".modal") ??
-			this.containerEl.parentElement;
-		if (!scope) return;
-		const back =
-			scope.querySelector<HTMLElement>(".vertical-tab-content-header .clickable-icon") ??
-			scope.querySelector<HTMLElement>(".setting-item-heading .clickable-icon") ??
-			scope.querySelector<HTMLElement>("button.clickable-icon");
-		back?.click();
+	private clickSettingsBack(origin: HTMLElement): void {
+		origin.closest(".setting-page")?.querySelector<HTMLElement>(".setting-page-back-button")?.click();
 	}
 
 	private menuNameAndIcon(folder: MenuContainer): SettingDefinition[] {
@@ -580,7 +571,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 							btn
 								.setButtonText(t("folder.deleteConfirmDelete"))
 								.setDestructive()
-								.onClick(() => this.confirmDeleteFolder(folder))
+								.onClick(() => this.confirmDeleteFolder(folder, setting.settingEl))
 						);
 					},
 				},
@@ -658,7 +649,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 					render: (setting) => {
 						setting.addButton((btn) =>
 							btn.setButtonText(t("folder.deleteConfirmDelete")).setDestructive()
-								.onClick(() => this.deleteMenuEntry(container, entry, true))
+								.onClick(() => this.deleteMenuEntry(container, entry, setting.settingEl))
 						);
 					},
 				},
@@ -667,12 +658,12 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		};
 	}
 
-	private deleteMenuEntry(container: MenuContainer, entry: RibbonFolderEntry, leavePage = false): void {
+	private deleteMenuEntry(container: MenuContainer, entry: RibbonFolderEntry, origin?: HTMLElement): void {
 		const remove = () => {
 			const index = container.commands.indexOf(entry);
 			if (index < 0) return;
 			container.commands.splice(index, 1);
-			if (leavePage) this.clickSettingsBack();
+			if (origin) this.clickSettingsBack(origin);
 			void this.saveAndUpdate();
 		};
 		if (entry.kind === "submenu") {
@@ -703,7 +694,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 						if (index < 0) return;
 						container.commands.splice(index, 1);
 						target.commands.push(entry);
-						if (entry.kind === "submenu") this.clickSettingsBack();
+						if (entry.kind === "submenu") this.clickSettingsBack(setting.settingEl);
 						void this.saveAndUpdate();
 					}));
 				}
