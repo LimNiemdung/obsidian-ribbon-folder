@@ -83,11 +83,20 @@ export interface RibbonFolderSeparatorEntry {
 	hidden?: boolean;
 }
 
+export interface RibbonFolderSubmenuEntry {
+	kind: "submenu";
+	name: string;
+	icon: string;
+	commands: RibbonFolderEntry[];
+	hidden?: boolean;
+}
+
 export type RibbonFolderEntry =
 	| RibbonFolderCommandEntry
 	| RibbonFolderNoteEntry
 	| RibbonFolderWebEntry
-	| RibbonFolderSeparatorEntry;
+	| RibbonFolderSeparatorEntry
+	| RibbonFolderSubmenuEntry;
 
 /** 可直接钉在 Ribbon 上的条目（命令 / 文件 / 网页，无分隔线） */
 export type RibbonPinEntry = RibbonFolderCommandEntry | RibbonFolderNoteEntry | RibbonFolderWebEntry;
@@ -114,7 +123,7 @@ export function isRibbonWebEntry(e: RibbonFolderEntry): e is RibbonFolderWebEntr
 }
 
 export function isRibbonCommandEntry(e: RibbonFolderEntry): e is RibbonFolderCommandEntry {
-	return e.kind !== "note" && e.kind !== "separator" && e.kind !== "web";
+	return e.kind === undefined || e.kind === "command";
 }
 
 export function isEntryHidden(e: RibbonFolderEntry): boolean {

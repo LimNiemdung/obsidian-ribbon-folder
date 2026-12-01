@@ -14,6 +14,7 @@ import type {
 	AppCommands,
 	CommandListItem,
 	RibbonFolder,
+	RibbonFolderSubmenuEntry,
 	RibbonFolderSettings,
 	RibbonPin,
 	MenuDisplayMode,
@@ -49,6 +50,7 @@ export type {
 	RibbonFolderNoteEntry,
 	RibbonFolderWebEntry,
 	RibbonFolderSeparatorEntry,
+	RibbonFolderSubmenuEntry,
 	RibbonFolderEntry,
 	RibbonPin,
 	RibbonPinEntry,
@@ -384,9 +386,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 					if (anyItem?.iconEl) applyWideIconSize(anyItem.iconEl, iconId, "var(--icon-size)");
 				}, 0);
 			} else if (displayMode === "label-only") item.setIcon(null);
-			if (displayMode !== "icon-only") item.setTitle(title);
-			else if (!iconId) item.setTitle(title);
-			else item.setTitle("");
+			this.setMenuItemTitle(item, title, displayMode === "icon-only" && !!iconId);
 			item.onClick(onClick);
 			// 页面预览仅对 Markdown 有意义；触摸设备无 hover-link 体验，跳过绑定
 			if (isRibbonNoteEntry(entry) && Platform.isDesktop && getPathExtension(entry.path) === "md") {
@@ -395,11 +395,32 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		});
 	}
 
-	private async showFolderMenu(folder: RibbonFolder, evt: MouseEvent, openByHover = false) {
+	private setMenuItemTitle(item: MenuItem, title: string, iconOnly: boolean, submenu = false): void {
+		if (iconOnly || submenu) {
+			const fragment = this.getMainDoc().createDocumentFragment();
+			const label = fragment.createSpan({ text: title });
+			if (iconOnly) label.addClass("ribbon-folder-visually-hidden");
+			if (submenu) fragment.createSpan({ cls: "ribbon-folder-submenu-arrow", text: "›", attr: { "aria-hidden": "true" } });
+			item.setTitle(fragment);
+		} else {
+			item.setTitle(title);
+		}
+	}
+
+	private showFolderMenu(folder: RibbonFolder, evt: MouseEvent, openByHover = false): Promise<void> | void {
 		if (!openByHover && this.skipNextOpenFolderId === folder.id) {
 			this.skipNextOpenFolderId = null;
 			return;
 		}
+		return this.showMenuLevel(folder, evt, openByHover, []);
+	}
+
+	private async showMenuLevel(
+		folder: RibbonFolder,
+		evt: MouseEvent,
+		openByHover: boolean,
+		path: RibbonFolderSubmenuEntry[]
+	): Promise<void> {
 		const folderRibbonEl = this.ribbonEls.get(folder.id);
 		const menu = new Menu();
 		// 桌面端须用 DOM 菜单，原生菜单无法触发 hover-link / 页面预览
@@ -415,10 +436,35 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 
 		const displayMode = folder.menuDisplay ?? "both";
 		const ctx = { displayMode, iconFolder };
-		const visibleEntries = folder.commands.filter((entry) => !isEntryHidden(entry));
+		const current = path[path.length - 1] ?? folder;
+		const navigate = (next: RibbonFolderSubmenuEntry[]) => {
+			menu.close();
+			queueMicrotask(() => void this.showMenuLevel(folder, evt, openByHover, next));
+		};
+		if (path.length) {
+			const parent = path[path.length - 2] ?? folder;
+			menu.addItem((item) => {
+				const title = t("folder.backTo", { name: parent.name || t("folder.unnamed") });
+				this.setMenuItemTitle(item, title, displayMode === "icon-only");
+				if (displayMode !== "label-only") item.setIcon("arrow-left");
+				item.onClick(() => navigate(path.slice(0, -1)));
+			});
+			menu.addSeparator();
+		}
+		const visibleEntries = current.commands.filter((entry) => !isEntryHidden(entry));
 		for (const entry of visibleEntries) {
 			if (isRibbonSeparatorEntry(entry)) {
 				menu.addSeparator();
+				continue;
+			}
+			if (entry.kind === "submenu") {
+				const icon = displayMode === "label-only" ? null : await resolveIconId(this.app, iconFolder, entry.icon, "folder");
+				menu.addItem((item) => {
+					const title = entry.name || t("folder.unnamed");
+					this.setMenuItemTitle(item, title, displayMode === "icon-only", true);
+					item.setIcon(icon);
+					item.onClick(() => navigate([...path, entry]));
+				});
 				continue;
 			}
 			await this.addMenuItemForEntry(menu, entry, ctx);
@@ -465,8 +511,16 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 				mainDoc.removeEventListener("pointerdown", closeIfOutside, true);
 			}
 		};
-		menu.onHide(() => mainDoc.removeEventListener("pointerdown", closeIfOutside, true));
-		mainWin.setTimeout(() => mainDoc.addEventListener("pointerdown", closeIfOutside, true), 0);
+		let closed = false;
+		let removeHoverListener: (() => void) | undefined;
+		menu.onHide(() => {
+			closed = true;
+			mainDoc.removeEventListener("pointerdown", closeIfOutside, true);
+			removeHoverListener?.();
+		});
+		mainWin.setTimeout(() => {
+			if (!closed) mainDoc.addEventListener("pointerdown", closeIfOutside, true);
+		}, 0);
 
 		const findMenuDomEl = (atX: number, atY: number): HTMLElement | null => {
 			const fromApi = (menu as unknown as { containerEl?: HTMLElement }).containerEl;
@@ -498,7 +552,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		};
 
 		const setupHoverClose = (attempt = 0) => {
-			if (!openByHover || !Platform.isDesktop) return;
+			if (closed || !openByHover || !Platform.isDesktop) return;
 			const el = findMenuDomEl(x, y);
 			const ribbonEl = this.ribbonEls.get(folder.id);
 			if (!ribbonEl) return;
@@ -530,12 +584,13 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 				}
 			};
 			mainDoc.addEventListener("mousemove", onMouseMove);
-			menu.onHide(() => {
+			removeHoverListener = () => {
 				mainDoc.removeEventListener("mousemove", onMouseMove);
 				if (closeTimer) mainWin.clearTimeout(closeTimer);
-			});
+			};
 		};
 		const trySetDisplayAttr = (): boolean => {
+			if (closed) return true;
 			const el = findMenuDomEl(x, y);
 			if (el) setDisplayAttr(el);
 			return !!el;

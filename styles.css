@@ -102,6 +102,20 @@
 }
 
 /* 子菜单：仅图标 / 仅标签 时去掉菜单项内 icon 与文字之间的 gap */
+.ribbon-folder-submenu-arrow {
+	margin-inline-start: 0.5em;
+	color: var(--text-muted);
+}
+
+.ribbon-folder-visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 [data-ribbon-folder-display="icon-only"] .menu-item,
 [data-ribbon-folder-display="label-only"] .menu-item {
 	gap: 0;

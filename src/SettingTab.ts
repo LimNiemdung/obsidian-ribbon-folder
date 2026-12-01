@@ -7,6 +7,7 @@ import {
 	setIcon,
 	type SettingDefinition,
 	type SettingDefinitionItem,
+	type SettingDefinitionList,
 	type SettingDefinitionPage,
 } from "obsidian";
 import type {
@@ -15,6 +16,7 @@ import type {
 	MenuDisplayMode,
 	MenuTriggerMode,
 	RibbonFolderEntry,
+	RibbonFolderSubmenuEntry,
 	RibbonFolderCommandEntry,
 	RibbonFolderNoteEntry,
 	RibbonFolderWebEntry,
@@ -45,6 +47,9 @@ import {
 } from "./utils/openLocation";
 import { t } from "./i18n";
 import { normalizeExternalUrl } from "./utils/url";
+
+type MenuContainer = RibbonFolder | RibbonFolderSubmenuEntry;
+type MoveTargets = ReadonlyMap<MenuContainer, string>;
 
 const REBUILD_DEBOUNCE_MS = 300;
 
@@ -187,7 +192,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		this.update();
 	}
 
-	private entryLabel(entry: RibbonFolderEntry): string {
+	private entryLabel(entry: Exclude<RibbonFolderEntry, RibbonFolderSubmenuEntry>): string {
 		if (isRibbonSeparatorEntry(entry)) return t("folder.separatorLabel");
 		return getEntryLabel(entry, this.plugin.app);
 	}
@@ -468,64 +473,70 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		back?.click();
 	}
 
+	private menuNameAndIcon(folder: MenuContainer): SettingDefinition[] {
+		return [
+			{
+				name: t("folder.name"),
+				render: (setting) => {
+					setting.addText((text) => {
+						text
+							.setPlaceholder(t("id" in folder ? "folder.namePlaceholder" : "folder.submenu"))
+							.setValue(folder.name)
+							.onChange((value) => {
+								folder.name = value || t("folder.unnamed");
+								void (async () => {
+									await this.plugin.saveSettings();
+									if ("id" in folder) this.plugin.updateRibbonDisplay(folder);
+								})();
+							});
+						// 避免每键 update() 重建子页路径；失焦后再刷新父级列表名称
+						text.inputEl.addEventListener("blur", () => this.update());
+					});
+				},
+			},
+			{
+				name: t("folder.icon"),
+				desc: t("folder.iconDescription"),
+				render: (setting) => {
+					let iconInput: HTMLInputElement;
+					addSelectSvgExtraButton(
+						setting,
+						this.plugin.app,
+						() => this.plugin.settings.iconFolder ?? "",
+						(path) => {
+							iconInput.value = path;
+							folder.icon = path;
+							void (async () => {
+								await this.plugin.saveSettings();
+								if ("id" in folder) await this.refreshRibbonForFolder(folder);
+							})();
+						}
+					);
+					setting.addText((text) => {
+						iconInput = text.inputEl;
+						text
+							.setPlaceholder(t("folder.iconPlaceholder"))
+							.setValue(folder.icon)
+							.onChange((value) => {
+								folder.icon = value || "folder";
+								void (async () => {
+									await this.plugin.saveSettings();
+									if ("id" in folder) this.scheduleRefreshRibbonForFolder(folder);
+								})();
+							});
+					});
+				},
+			},
+		];
+	}
+
 	private folderPage(folder: RibbonFolder, index: number): SettingDefinitionPage {
 		return {
 			type: "page",
 			name: this.folderPageName(folder, index),
 			displayValue: () => t("folder.itemsCount", { count: folder.commands.length }),
 			items: [
-				{
-					name: t("folder.name"),
-					render: (setting) => {
-						setting.addText((text) => {
-							text
-								.setPlaceholder(t("folder.namePlaceholder"))
-								.setValue(folder.name)
-								.onChange((value) => {
-									folder.name = value || t("folder.unnamed");
-									void (async () => {
-										await this.plugin.saveSettings();
-										this.plugin.updateRibbonDisplay(folder);
-									})();
-								});
-							// 避免每键 update() 重建子页路径；失焦后再刷新父级列表名称
-							text.inputEl.addEventListener("blur", () => this.update());
-						});
-					},
-				},
-				{
-					name: t("folder.icon"),
-					desc: t("folder.iconDescription"),
-					render: (setting) => {
-						let iconInput: HTMLInputElement;
-						addSelectSvgExtraButton(
-							setting,
-							this.plugin.app,
-							() => this.plugin.settings.iconFolder ?? "",
-							(path) => {
-								iconInput.value = path;
-								folder.icon = path;
-								void (async () => {
-									await this.plugin.saveSettings();
-									await this.refreshRibbonForFolder(folder);
-								})();
-							}
-						);
-						setting.addText((text) => {
-							iconInput = text.inputEl;
-							text
-								.setPlaceholder(t("folder.iconPlaceholder"))
-								.setValue(folder.icon)
-								.onChange((value) => {
-									folder.icon = value || "folder";
-									void (async () => {
-										await this.plugin.saveSettings();
-										this.scheduleRefreshRibbonForFolder(folder);
-									})();
-								});
-						});
-					},
-				},
+				...this.menuNameAndIcon(folder),
 				{
 					name: t("folder.menuDisplay"),
 					desc: t("folder.menuDisplayDescription"),
@@ -573,30 +584,139 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 						);
 					},
 				},
-				{
-					type: "list",
-					heading: t("folder.itemsSection"),
-					emptyState: t("folder.noItems"),
-					addItem: {
-						name: t("settings.folderItems.add"),
-						action: (el) => this.showAddFolderEntryMenu(el, folder),
-					},
-					onReorder: (oldIndex, newIndex) => {
-						const [moved] = folder.commands.splice(oldIndex, 1);
-						folder.commands.splice(newIndex, 0, moved);
-						void this.plugin.saveSettings();
-					},
-					onDelete: (cmdIndex) => {
-						folder.commands = folder.commands.filter((_, i) => i !== cmdIndex);
-						void this.saveAndUpdate();
-					},
-					items: folder.commands.map((entry) => this.folderEntryRow(folder, entry)),
-				},
+				this.menuEntriesList(folder),
 			],
 		};
 	}
 
-	private folderEntryRow(folder: RibbonFolder, entry: RibbonFolderEntry): SettingDefinition {
+	private menuEntriesList(container: MenuContainer, parent?: MenuContainer): SettingDefinitionList {
+		const { commands } = container;
+		const targets = new Map<MenuContainer, string>();
+		const names = new Set<string>();
+		if (parent) targets.set(parent, t("folder.moveUp", { name: parent.name }));
+		for (const entry of commands) {
+			if (entry.kind !== "submenu") continue;
+			const base = entry.name || t("folder.unnamed");
+			let name = base;
+			let suffix = 2;
+			while (names.has(name)) name = `${base} (${suffix++})`;
+			names.add(name);
+			targets.set(entry, name);
+		}
+		return {
+			type: "list",
+			heading: t("folder.itemsSection"),
+			emptyState: t("folder.noItems"),
+			addItem: {
+				name: t("settings.folderItems.add"),
+				action: (el) => this.showAddFolderEntryMenu(el, container),
+			},
+			onReorder: (from, to) => {
+				const [moved] = commands.splice(from, 1);
+				commands.splice(to, 0, moved);
+				void this.saveAndUpdate();
+			},
+			onDelete: (index) => {
+				const entry = commands[index];
+				if (entry) this.deleteMenuEntry(container, entry);
+			},
+			items: commands.map((entry) => entry.kind === "submenu"
+				? this.submenuPage(entry, container, targets)
+				: this.folderEntryRow(container, entry, targets)),
+		};
+	}
+
+	private submenuPage(
+		entry: RibbonFolderSubmenuEntry,
+		container: MenuContainer,
+		targets: MoveTargets
+	): SettingDefinitionPage {
+		return {
+			type: "page",
+			name: targets.get(entry) ?? entry.name,
+			displayValue: () => entry.hidden ? t("folder.submenuHidden") : t("folder.itemsCount", { count: entry.commands.length }),
+			items: [
+				...this.menuNameAndIcon(entry),
+				{
+					name: t("folder.showSubmenu"),
+					render: (setting) => {
+						setting.addToggle((toggle) =>
+							toggle.setValue(!entry.hidden).onChange((visible) => {
+								entry.hidden = !visible;
+								void this.saveAndUpdate();
+							})
+						);
+					},
+				},
+				{
+					name: t("folder.moveEntry"),
+					visible: targets.size > 1,
+					render: (setting) => this.addMoveButton(setting, container, entry, targets),
+				},
+				{
+					name: t("folder.deleteSubmenu"),
+					render: (setting) => {
+						setting.addButton((btn) =>
+							btn.setButtonText(t("folder.deleteConfirmDelete")).setDestructive()
+								.onClick(() => this.deleteMenuEntry(container, entry, true))
+						);
+					},
+				},
+				this.menuEntriesList(entry, container),
+			],
+		};
+	}
+
+	private deleteMenuEntry(container: MenuContainer, entry: RibbonFolderEntry, leavePage = false): void {
+		const remove = () => {
+			const index = container.commands.indexOf(entry);
+			if (index < 0) return;
+			container.commands.splice(index, 1);
+			if (leavePage) this.clickSettingsBack();
+			void this.saveAndUpdate();
+		};
+		if (entry.kind === "submenu") {
+			openDeleteConfirm(this.app, {
+				title: t("folder.deleteSubmenu"),
+				message: t("folder.deleteSubmenuConfirm", { name: entry.name }),
+				onConfirm: remove,
+			});
+		} else {
+			remove();
+		}
+	}
+
+	private addMoveButton(
+		setting: Setting,
+		container: MenuContainer,
+		entry: RibbonFolderEntry,
+		targets: MoveTargets
+	): void {
+		if (targets.size === 0) return;
+		setting.addExtraButton((btn) => {
+			btn.setIcon("folder-input").setTooltip(t("folder.moveEntry")).onClick(() => {
+				const menu = new Menu();
+				for (const [target, label] of targets) {
+					if (target === entry) continue;
+					menu.addItem((item) => item.setTitle(label).setIcon("folder").onClick(() => {
+						const index = container.commands.indexOf(entry);
+						if (index < 0) return;
+						container.commands.splice(index, 1);
+						target.commands.push(entry);
+						if (entry.kind === "submenu") this.clickSettingsBack();
+						void this.saveAndUpdate();
+					}));
+				}
+				showMenuAtEl(menu, btn.extraSettingsEl);
+			});
+		});
+	}
+
+	private folderEntryRow(
+		container: MenuContainer,
+		entry: Exclude<RibbonFolderEntry, RibbonFolderSubmenuEntry>,
+		targets: MoveTargets
+	): SettingDefinition {
 		const label = this.entryLabel(entry);
 		return {
 			name: label,
@@ -622,6 +742,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 					);
 				}
 
+				this.addMoveButton(setting, container, entry, targets);
 				setting.addToggle((toggle) =>
 					toggle.setValue(!entry.hidden).onChange((visible) => {
 						entry.hidden = !visible;
@@ -652,8 +773,14 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		})();
 	}
 
-	private showAddFolderEntryMenu(el: HTMLElement, folder: RibbonFolder): void {
+	private showAddFolderEntryMenu(el: HTMLElement, folder: MenuContainer): void {
 		const menu = new Menu();
+		menu.addItem((item) =>
+			item.setTitle(t("folder.addSubmenu")).setIcon("folder-plus").onClick(() => {
+				folder.commands.push({ kind: "submenu", name: t("folder.submenu"), icon: "folder", commands: [] });
+				void this.saveAndUpdate();
+			})
+		);
 		menu.addItem((item) =>
 			item
 				.setTitle(t("folder.addCommand"))

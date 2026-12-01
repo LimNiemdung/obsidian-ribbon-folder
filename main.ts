@@ -8,6 +8,7 @@ export type {
 	RibbonPin,
 	RibbonPinEntry,
 	RibbonFolderSeparatorEntry,
+	RibbonFolderSubmenuEntry,
 	RibbonFolderEntry,
 	RibbonFolderSettings,
 	OpenLocation,

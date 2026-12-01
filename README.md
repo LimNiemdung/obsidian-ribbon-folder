@@ -13,7 +13,7 @@ Organize Obsidian’s left Ribbon: pin commands, files, and web links as one-cli
 
 ### Groups
 - Create group buttons that open a pop-up menu
-- Menu items can be commands, files, web links
+- Nest submenus inside a group to organize commands, files, web links, and separators
 - Per-group options:
   - **Menu display**: icon only / label only / both
   - **Trigger**: click or hover
@@ -57,8 +57,9 @@ Requires Obsidian **1.13.0** or newer.
 
 1. Open **Settings → Ribbon Folder → Groups**
 2. Create a group; set name, icon, menu display, and trigger
-3. Add menu items (command / file / web link / separator)
-4. Click (or hover) the Ribbon group button to open the menu
+3. Use **Add menu item → Add submenu** to create a level. Open its settings row to name it, choose an icon, and add items or another submenu.
+4. To organize existing items, use **Move to…** to move an item into a submenu or up one level. Drag within the current list to reorder.
+5. Open the group from the Ribbon. Select a submenu marked **›** to enter it, and use **Back** to return one level. Each level follows the group's menu display setting.
 
 ### Custom icons
 
