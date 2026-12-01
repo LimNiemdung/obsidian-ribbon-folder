@@ -469,6 +469,8 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 			{
 				name: t("folder.name"),
 				render: (setting) => {
+					// Page links have no render callback. Decorate them once Obsidian has built this page's list.
+					queueMicrotask(() => this.renderSubmenuIcons(setting.settingEl, folder));
 					setting.addText((text) => {
 						text
 							.setPlaceholder(t("id" in folder ? "folder.namePlaceholder" : "folder.submenu"))
@@ -596,6 +598,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		}
 		return {
 			type: "list",
+			cls: "ribbon-folder-menu-entries",
 			heading: t("folder.itemsSection"),
 			emptyState: t("folder.noItems"),
 			addItem: {
@@ -744,21 +747,32 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		};
 	}
 
+	private renderSubmenuIcons(origin: HTMLElement, container: MenuContainer): void {
+		const page = origin.closest(".setting-page");
+		if (!page?.isConnected) return;
+		const names = page.querySelectorAll<HTMLElement>(".ribbon-folder-menu-entries .mod-navigable .setting-item-name");
+		const submenus = container.commands.filter((entry) => entry.kind === "submenu");
+		names.forEach((nameEl, index) => {
+			const submenu = submenus[index];
+			if (submenu) this.renderLeadingIcon(nameEl, submenu.icon, "folder");
+		});
+	}
+
 	private renderEntryLeading(
 		setting: Setting,
 		entry: RibbonFolderCommandEntry | RibbonFolderNoteEntry | RibbonFolderWebEntry
 	): void {
-		setting.nameEl.addClass("ribbon-folder-entry-row");
-		const iconWrap = setting.nameEl.createSpan({ cls: "ribbon-folder-entry-row-icon" });
-		setting.nameEl.prepend(iconWrap);
+		this.renderLeadingIcon(setting.nameEl, getEntryIconRaw(entry, this.app), getEntryDefaultIcon(entry, this.app));
+	}
+
+	private renderLeadingIcon(nameEl: HTMLElement, raw: string, fallback: string): void {
+		nameEl.addClass("ribbon-folder-entry-row");
+		nameEl.querySelector(".ribbon-folder-entry-row-icon")?.remove();
+		const iconWrap = nameEl.createSpan({ cls: "ribbon-folder-entry-row-icon", attr: { "aria-hidden": "true" } });
+		nameEl.prepend(iconWrap);
 		const iconFolder = this.plugin.settings.iconFolder ?? "";
 		void (async () => {
-			const iconId = await resolveIconId(
-				this.plugin.app,
-				iconFolder,
-				getEntryIconRaw(entry, this.plugin.app),
-				getEntryDefaultIcon(entry, this.plugin.app)
-			);
+			const iconId = await resolveIconId(this.app, iconFolder, raw, fallback);
 			setIcon(iconWrap, iconId);
 			applyWideIconSize(iconWrap, iconId);
 		})();
