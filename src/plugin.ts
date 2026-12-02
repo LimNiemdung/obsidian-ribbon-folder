@@ -1,5 +1,6 @@
 import {
 	App,
+	debounce,
 	Menu,
 	MenuItem,
 	Notice,
@@ -7,6 +8,7 @@ import {
 	Plugin,
 	TFile,
 	type EventRef,
+	type Debouncer,
 	type HoverParent,
 	type HoverPopover,
 } from "obsidian";
@@ -62,8 +64,18 @@ export type {
 } from "./types";
 
 // Obsidian exposes its submenu builder and menu elements at runtime.
-type SubmenuItem = MenuItem & { setSubmenu(): Menu };
-type MenuWithDom = Menu & { dom: HTMLElement };
+type SubmenuItem = MenuItem & {
+	disabled: boolean;
+	submenu: Menu | null;
+	setSubmenu(): Menu;
+};
+type MenuWithDom = Menu & {
+	dom: HTMLElement;
+	currentSubmenu?: Menu | null;
+	openSubmenuSoon: Debouncer<[SubmenuItem], void>;
+	openSubmenu(item: SubmenuItem): void;
+	closeSubmenu(): void;
+};
 type MenuTreeContext = {
 	displayMode: MenuDisplayMode;
 	iconFolder: string;
@@ -368,8 +380,24 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		return { title, onClick };
 	}
 
+	private fixSubmenuSwitching(menu: MenuWithDom): void {
+		const openSubmenu = menu.openSubmenu;
+		menu.openSubmenu = function (this: MenuWithDom, item) {
+			// Core can reject a nested switch by looking up the child item in its parent menu.
+			// Close the old branch first, then keep core's opening, positioning and hover delay.
+			if (!item.disabled && this.currentSubmenu && this.currentSubmenu !== item.submenu) {
+				this.closeSubmenu();
+			}
+			openSubmenu.call(this, item);
+		};
+		// Core binds the delayed callback in its constructor, before the override above.
+		menu.openSubmenuSoon.cancel();
+		menu.openSubmenuSoon = debounce(menu.openSubmenu.bind(menu), 250, true);
+	}
+
 	private populateMenu(menu: Menu, entries: RibbonFolderEntry[], ctx: MenuTreeContext): void {
 		const el = (menu as MenuWithDom).dom;
+		if (Platform.isDesktop) this.fixSubmenuSwitching(menu as MenuWithDom);
 		el.dataset.ribbonFolderDisplay = ctx.displayMode;
 		ctx.elements.add(el);
 		menu.setUseNativeMenu(false);
