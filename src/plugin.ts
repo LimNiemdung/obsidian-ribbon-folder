@@ -381,14 +381,14 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 	}
 
 	private fixSubmenuSwitching(menu: MenuWithDom): void {
-		const openSubmenu = menu.openSubmenu;
+		const openSubmenu: (item: SubmenuItem) => void = menu.openSubmenu.bind(menu);
 		menu.openSubmenu = function (this: MenuWithDom, item) {
 			// Core can reject a nested switch by looking up the child item in its parent menu.
 			// Close the old branch first, then keep core's opening, positioning and hover delay.
 			if (!item.disabled && this.currentSubmenu && this.currentSubmenu !== item.submenu) {
 				this.closeSubmenu();
 			}
-			openSubmenu.call(this, item);
+			openSubmenu(item);
 		};
 		// Core binds the delayed callback in its constructor, before the override above.
 		menu.openSubmenuSoon.cancel();
@@ -432,7 +432,7 @@ export default class RibbonFolderPlugin extends Plugin implements HoverParent {
 		item: MenuItem, title: string, icon: string | undefined, fallback: string, ctx: MenuTreeContext
 	): void {
 		if (ctx.displayMode === "icon-only") {
-			const fragment = this.getMainDoc().createDocumentFragment();
+			const fragment = createFragment();
 			fragment.createSpan({ cls: "ribbon-folder-visually-hidden", text: title });
 			item.setTitle(fragment);
 		} else {
