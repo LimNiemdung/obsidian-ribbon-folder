@@ -1,5 +1,6 @@
 import {
 	App,
+	ExtraButtonComponent,
 	Menu,
 	Plugin,
 	PluginSettingTab,
@@ -470,7 +471,7 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 				name: t("folder.name"),
 				render: (setting) => {
 					// Page links have no render callback. Decorate them once Obsidian has built this page's list.
-					queueMicrotask(() => this.renderSubmenuIcons(setting.settingEl, folder));
+					queueMicrotask(() => this.renderSubmenuRows(setting.settingEl, folder));
 					setting.addText((text) => {
 						text
 							.setPlaceholder(t("id" in folder ? "folder.namePlaceholder" : "folder.submenu"))
@@ -688,11 +689,15 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 	): void {
 		if (targets.size === 0) return;
 		setting.addExtraButton((btn) => {
-			btn.setIcon("folder-input").setTooltip(t("folder.moveEntry")).onClick(() => {
+			btn.setIcon("folder-input").setTooltip(t("folder.moveEntry")).onClick(async () => {
+				const destinations = await Promise.all([...targets].filter(([target]) => target !== entry).map(async ([target, label]) => ({
+					target,
+					label,
+					icon: await resolveIconId(this.app, this.plugin.settings.iconFolder ?? "", target.icon, "folder"),
+				})));
 				const menu = new Menu();
-				for (const [target, label] of targets) {
-					if (target === entry) continue;
-					menu.addItem((item) => item.setTitle(label).setIcon("folder").onClick(() => {
+				for (const { target, label, icon } of destinations) {
+					menu.addItem((item) => item.setTitle(label).setIcon(icon).onClick(() => {
 						const index = container.commands.indexOf(entry);
 						if (index < 0) return;
 						container.commands.splice(index, 1);
@@ -747,14 +752,24 @@ export class RibbonFolderSettingTab extends PluginSettingTab {
 		};
 	}
 
-	private renderSubmenuIcons(origin: HTMLElement, container: MenuContainer): void {
+	private renderSubmenuRows(origin: HTMLElement, container: MenuContainer): void {
 		const page = origin.closest(".setting-page");
 		if (!page?.isConnected) return;
 		const names = page.querySelectorAll<HTMLElement>(".ribbon-folder-menu-entries .mod-navigable .setting-item-name");
 		const submenus = container.commands.filter((entry) => entry.kind === "submenu");
 		names.forEach((nameEl, index) => {
 			const submenu = submenus[index];
-			if (submenu) this.renderLeadingIcon(nameEl, submenu.icon, "folder");
+			if (!submenu) return;
+			this.renderLeadingIcon(nameEl, submenu.icon, "folder");
+			const controls = nameEl.closest(".setting-item")?.querySelector<HTMLElement>(".setting-item-control");
+			if (!controls || controls.querySelector(".mod-drag-handle")) return;
+			// Page links skip list affordances. The native sorter already handles this class.
+			const handle = new ExtraButtonComponent(controls)
+				.setIcon("menu")
+				.setTooltip(t("folder.dragToReorder"));
+			handle.extraSettingsEl.addClass("mod-drag-handle");
+			handle.extraSettingsEl.tabIndex = -1;
+			handle.extraSettingsEl.addEventListener("click", (event) => event.stopPropagation());
 		});
 	}
 

@@ -80,6 +80,7 @@
             "showSubmenu": "在上级菜单中显示",
             "submenuHidden": "已隐藏",
             "moveEntry": "移动到…",
+            "dragToReorder": "拖动可调整布局",
             "moveUp": "上一级（{{name}}）",
             "deleteSubmenu": "删除子菜单",
             "deleteSubmenuConfirm": "删除「{{name}}」及其包含的所有菜单项吗？",

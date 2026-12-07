@@ -80,6 +80,7 @@
             "showSubmenu": "Show in parent menu",
             "submenuHidden": "Hidden",
             "moveEntry": "Move to…",
+            "dragToReorder": "Drag to rearrange",
             "moveUp": "Up one level ({{name}})",
             "deleteSubmenu": "Delete submenu",
             "deleteSubmenuConfirm": "Delete “{{name}}” and all its menu items?",
